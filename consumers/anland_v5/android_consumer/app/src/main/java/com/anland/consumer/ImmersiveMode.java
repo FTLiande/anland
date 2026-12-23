@@ -538,7 +538,8 @@ final class ImmersiveMode implements InputGrabTransport.Listener {
                 }
             }
             d.pad = host.newGrabbedPad();
-            d.pad.setInputBounds(minX, minY, maxX - minX, maxY - minY);
+            PogoTouchpadRotation.setGrabbedInputBounds(
+                    d.pad, minX, maxX, minY, maxY);
         }
         devs[dev] = d;
         if ((flags & InputGrab.DEV_GRABBED) != 0 && cls == InputGrab.CLASS_TOUCHSCREEN)
@@ -993,8 +994,13 @@ final class ImmersiveMode implements InputGrabTransport.Listener {
     private void mapContact(Dev d, float rawX, float rawY) {
         if (d.cls != InputGrab.CLASS_TOUCHSCREEN
                 || d.maxX <= d.minX || d.maxY <= d.minY) {
-            mapped[0] = rawX;
-            mapped[1] = rawY;
+            if (d.cls == InputGrab.CLASS_TOUCHPAD) {
+                PogoTouchpadRotation.mapGrabbedPadContact(
+                        d.minX, d.maxX, d.minY, d.maxY, rawX, rawY, mapped);
+            } else {
+                mapped[0] = rawX;
+                mapped[1] = rawY;
+            }
             return;
         }
         float u = clamp01((rawX - d.minX) / (float) (d.maxX - d.minX));

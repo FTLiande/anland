@@ -1621,8 +1621,8 @@ public class MainActivity extends Activity
                 || xRange.getRange() <= 0f || yRange.getRange() <= 0f)
             return;
         capturedPadDeviceId = capturedEvent.getDeviceId();
-        capturedTouchpad.setInputBounds(xRange.getMin(), yRange.getMin(),
-                xRange.getRange(), yRange.getRange());
+        PogoTouchpadRotation.setCapturedInputBounds(
+                capturedTouchpad, capturedEvent, xRange, yRange);
     }
 
     /** Whether pointer capture should be active. Setting ON -> always on (the var is
@@ -1891,6 +1891,16 @@ public class MainActivity extends Activity
      * relative-axis motion in the capture-specific cursor backend.
      */
     private boolean handleCapturedTouchpadEvent(MotionEvent event) {
+        MotionEvent rotated = PogoTouchpadRotation.rotateCapturedEventIfNeeded(event);
+        try {
+            return handleCapturedTouchpadEventInternal(rotated);
+        } finally {
+            if (rotated != event)
+                rotated.recycle();
+        }
+    }
+
+    private boolean handleCapturedTouchpadEventInternal(MotionEvent event) {
         int action = event.getActionMasked();
         int pointerCount = event.getPointerCount();
         boolean hasButton = event.getButtonState() != 0
@@ -2101,6 +2111,8 @@ public class MainActivity extends Activity
 
     private float capturedTouchpadCoordinateScale(MotionEvent event, int axis,
                                                    boolean xAxis) {
+        axis = PogoTouchpadRotation.remapAxis(
+                PogoTouchpadRotation.isRotatedCapturedPad(event), axis);
         InputDevice device = event.getDevice();
         if (device == null)
             return 0f;
