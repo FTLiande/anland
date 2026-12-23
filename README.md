@@ -7,16 +7,17 @@
 > [!IMPORTANT]
 > **本 Fork 改动说明（基于上游 [`SuperTurtleDev/anland`](https://github.com/SuperTurtleDev/anland)）**
 >
-> 本仓库为个人自用 Fork，主要修复了**三星 Galaxy Tab S 系列官方键盘套触摸板（`sec_touchpad_pogo`，如 Tab S9 Ultra `EF-DX915`）在 Anland 中方向逆时针偏转 90° 的问题**：
+> 本仓库为个人自用 Fork，主要包含两项针对**三星 Galaxy Tab S 系列（如 Tab S9 Ultra）**的输入修复：
 >
-> - **问题现象**：开启 **指针捕获（Pointer Capture）** 或 **沉浸模式（Immersive Mode / `libinputgrab.so`）** 后，使用官方键盘套触摸板时向左滑变成向上、向上滑变成向右，且横纵灵敏度比例失调、双指滚动与触控板左右键分区也随之旋转 90°。
-> - **根因**：`sec_touchpad_pogo`（`stm32_tpd` 驱动）以平板竖屏原生坐标系上报原始触摸板坐标（`ABS_X: 0..1071` 为竖直下→上，`ABS_Y: 0..1763` 为水平左→右）。Android 桌面正常模式下由三星 `libinputreader.so` 做了专有旋转，而指针捕获与沉浸模式直接读取原始坐标，未做旋转补偿。
-> - **本 Fork 修复内容**：
->   - 新增 [`PogoTouchpadRotation.java`](consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/PogoTouchpadRotation.java)：自动识别竖屏原始坐标的 `sec_touchpad_pogo`（`rangeX < rangeY`），对事件执行顺时针 90° 变换（`x' = rawY`，`y' = (minX + maxX) - rawX`）并交换 X/Y 输入范围与轴缩放比例；同时针对 Android 14+ 的 `MotionEvent.transform()` 行为保留 `SOURCE_TOUCHSCREEN` 源，避免变换矩阵被 `SOURCE_TOUCHPAD` 忽略。
->   - 接入 [`MainActivity.java`](consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/MainActivity.java)（指针捕获模式）与 [`ImmersiveMode.java`](consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/ImmersiveMode.java)（沉浸模式），不影响蓝牙/USB 鼠标、普通横屏触摸板及触屏。
->   - 新增单元测试 [`PogoTouchpadRotationTest.java`](consumers/anland_v5/android_consumer/app/src/test/java/com/anland/consumer/PogoTouchpadRotationTest.java)。
->   - 默认首页 `README.md` 切换为中文版，原英文文档保留在 [`README_en.md`](README_en.md)。
-> - **构建方式**：在仓库 **Actions** 页面启用工作流后，运行 **Build APK and Daemon** 即可自动跑单元测试并产出 `anland-v5.apk`。
+> 1. **修复三星多重控制（Multi Control）跨屏鼠标进入主视图后指针消失的问题**
+>    - **问题现象**：关闭「捕获外接指针」以便多重控制跨屏自由滑进滑出时，鼠标刚滑入平板仅闪现一瞬，进入 Anland 主视图后指针消失、Linux 桌面收不到移动事件。
+>    - **根因**：三星多重控制的虚拟鼠标（`Samsung Virtual Mouse`）上报的 `MotionEvent` 同时带有 `SOURCE_MOUSE | SOURCE_TOUCHSCREEN`（`0x3002`）且 `toolType = TOOL_TYPE_MOUSE`，而原版 `MainActivity.isMouseEvent()` 只要检测到 `SOURCE_TOUCHSCREEN` 就直接丢弃；同时 `root.dispatchGenericMotionEvent()` 未将非捕获悬停事件提前路由给 `onGenericMotionEvent()`。
+>    - **修复**：在 [`MainActivity.java`](consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/MainActivity.java) 中仅对非 `TOOL_TYPE_MOUSE` 拒绝 `SOURCE_TOUCHSCREEN`，将 `ACTION_HOVER_MOVE` / `ACTION_HOVER_ENTER` / `ACTION_SCROLL` 直接路由至 `onGenericMotionEvent()` 并响应 `ACTION_HOVER_ENTER`；新增单元测试 [`SamsungMultiControlMouseTest.java`](consumers/anland_v5/android_consumer/app/src/test/java/com/anland/consumer/SamsungMultiControlMouseTest.java)。使用多重控制时在 Anland 设置中保持 **关闭「捕获外接指针」** 即可丝滑跨屏。
+> 2. **修复三星官方键盘套触摸板（`sec_touchpad_pogo`，如 Tab S9 Ultra `EF-DX915`）方向逆时针偏转 90° 的问题**
+>    - **问题现象**：开启 **指针捕获（Pointer Capture）** 或 **沉浸模式（Immersive Mode / `libinputgrab.so`）** 后，使用官方键盘套触摸板时向左滑变成向上、向上滑变成向右，且横纵灵敏度比例失调、双指滚动与触控板左右键分区也随之旋转 90°。
+>    - **根因**：`sec_touchpad_pogo`（`stm32_tpd` 驱动）以平板竖屏原生坐标系上报原始触摸板坐标（`ABS_X: 0..1071` 为竖直下→上，`ABS_Y: 0..1763` 为水平左→右）。Android 桌面正常模式下由三星 `libinputreader.so` 做了专有旋转，而指针捕获与沉浸模式直接读取原始坐标，未做旋转补偿。
+>    - **修复**：新增 [`PogoTouchpadRotation.java`](consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/PogoTouchpadRotation.java)（自动识别 `rangeX < rangeY` 的 `sec_touchpad_pogo` 并顺时针旋转 90°，同时适配 Android 14+ `MotionEvent.transform()` 行为），接入 [`MainActivity.java`](consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/MainActivity.java) 与 [`ImmersiveMode.java`](consumers/anland_v5/android_consumer/app/src/main/java/com/anland/consumer/ImmersiveMode.java)，新增单元测试 [`PogoTouchpadRotationTest.java`](consumers/anland_v5/android_consumer/app/src/test/java/com/anland/consumer/PogoTouchpadRotationTest.java)。
+> - **文档与构建**：默认首页 `README.md` 为中文版，原英文文档保留在 [`README_en.md`](README_en.md)。在仓库 **Actions** 页面运行 **Build APK and Daemon** 即可自动跑单元测试并产出 `anland-v5.apk`。
 
 ---
 

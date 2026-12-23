@@ -1182,8 +1182,16 @@ public class MainActivity extends Activity
                     if (containsTabletPointer(event)) return true;
                     if (isMouseEvent(event)) return MainActivity.this.onGenericMotionEvent(event);
                 }
-                if (!containsTabletPointer(event))
+                if (!containsTabletPointer(event)) {
+                    int action = event.getActionMasked();
+                    if ((action == MotionEvent.ACTION_HOVER_MOVE
+                            || action == MotionEvent.ACTION_HOVER_ENTER
+                            || action == MotionEvent.ACTION_SCROLL)
+                            && MainActivity.this.onGenericMotionEvent(event)) {
+                        return true;
+                    }
                     return super.dispatchGenericMotionEvent(event);
+                }
 
                 // Hover and button samples can be consumed by a HUD child just
                 // like touch DOWN; deliver the pen first at the window edge.
@@ -3365,7 +3373,10 @@ public class MainActivity extends Activity
                     && !mRoot.hasPointerCapture()) {
                 requestPointerCaptureAfterClick();
             }
-            if (action == MotionEvent.ACTION_HOVER_MOVE) {
+            if (action == MotionEvent.ACTION_HOVER_MOVE
+                    || action == MotionEvent.ACTION_HOVER_ENTER) {
+                if (mNative == null)
+                    return true;
                 if (projecting()) {
                     projection.acceptMouse(event);
                     return true;
@@ -4039,22 +4050,30 @@ public class MainActivity extends Activity
         releaseAllForwardedKeys();
     }
 
-    static boolean isMouseEvent(MotionEvent event) {
-        int source = event.getSource();
-        if (event.getPointerCount() == 0)
-            return false;
-        int toolType = event.getToolType(Math.min(event.getActionIndex(),
-                event.getPointerCount() - 1));
+    static boolean isMouseSourceAndTool(int source, int toolType) {
         // Pens are sent through the tablet protocol before this mouse/touch split.
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS
                 || toolType == MotionEvent.TOOL_TYPE_ERASER)
             return false;
-        if ((source & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN)
+        // Samsung Multi Control ("Samsung Virtual Mouse") reports source=0x3002
+        // (SOURCE_MOUSE | SOURCE_TOUCHSCREEN) with TOOL_TYPE_MOUSE. Only reject
+        // SOURCE_TOUCHSCREEN when the tool type is not explicitly a mouse.
+        if (toolType != MotionEvent.TOOL_TYPE_MOUSE
+                && (source & InputDevice.SOURCE_TOUCHSCREEN) == InputDevice.SOURCE_TOUCHSCREEN)
             return false;
         if ((source & InputDevice.SOURCE_MOUSE) != InputDevice.SOURCE_MOUSE)
             return false;
         return toolType == MotionEvent.TOOL_TYPE_MOUSE
-            || toolType == MotionEvent.TOOL_TYPE_FINGER;
+            || toolType == MotionEvent.TOOL_TYPE_FINGER
+            || toolType == MotionEvent.TOOL_TYPE_UNKNOWN;
+    }
+
+    static boolean isMouseEvent(MotionEvent event) {
+        if (event.getPointerCount() == 0)
+            return false;
+        int toolType = event.getToolType(Math.min(event.getActionIndex(),
+                event.getPointerCount() - 1));
+        return isMouseSourceAndTool(event.getSource(), toolType);
     }
 
     private boolean isMouseKeyEvent(KeyEvent event) {
